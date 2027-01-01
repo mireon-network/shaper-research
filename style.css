@@ -59,7 +59,7 @@ section { padding-top: clamp(4.5rem, 10vw, 8rem); }
 .race-foot .conditions { flex: 1 1 24rem; }
 button { min-width: 15.5rem; padding: .85rem 1.4rem; border: 0; border-radius: 4px; background: var(--ink); color: #fff; font: 600 1rem/1.2 "Golos Text", system-ui, sans-serif; cursor: pointer; }
 button:hover { background: var(--p2); }
-button:disabled { background: var(--soft); cursor: progress; }
+button[aria-disabled="true"] { background: var(--soft); cursor: progress; }
 
 .terms { display: grid; gap: 1.5rem; }
 .terms > div { display: grid; grid-template-columns: 9rem 1fr; gap: 1.25rem; padding-top: 1.5rem; border-top: 1px solid var(--line); }

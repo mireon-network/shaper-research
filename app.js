@@ -17,7 +17,8 @@ const lanes = [...document.querySelectorAll(".lane")];
 const play = $("#play");
 play.hidden = false;
 play.addEventListener("click", () => {
-  play.disabled = true;
+  if (play.ariaDisabled === "true") return;
+  play.ariaDisabled = "true";
   const start = performance.now();
   const frame = (now) => {
     const elapsed = Math.max(0, now - start);
@@ -29,13 +30,14 @@ play.addEventListener("click", () => {
       const shown = done ? total : reduced.matches ? 0 : elapsed;
       lane.style.setProperty("--w", `${(shown / SLOWEST) * 100}%`);
       lane.classList.toggle("waiting", !done);
-      lane.querySelector("output").textContent = done ? `${total} мс` : "ждём…";
+      const output = lane.querySelector("output");
+      const text = done ? `${total} мс` : "ждём…";
+      if (output.textContent !== text) output.textContent = text;
     }
     if (running) requestAnimationFrame(frame);
     else {
-      play.disabled = false;
+      play.ariaDisabled = "false";
       play.textContent = "Ещё раз";
-      play.focus({ preventScroll: true });
     }
   };
   requestAnimationFrame(frame);
