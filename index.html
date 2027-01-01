@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="description" content="Промежуточный итог исследования: как ограничивать скорость VPN-клиента, чтобы фоновая загрузка не мешала страницам, звонкам и играм.">
+<title>Файл качается, страница ждёт — исследование шейпера</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">К содержанию</a>
+
+<header class="hero">
+  <p class="context">Node Bootstrap настраивает VPN-серверы. Шейпер в нём ограничивает скорость каждого клиента. Это промежуточный итог исследования на 1 января 2027 года.</p>
+  <h1>Файл качается. Страница ждёт.</h1>
+  <div class="race" id="race">
+    <p class="race-lead">Клиент загружает большой файл и открывает страницу. Столько проходит до первого байта ответа в медленных случаях (p95).</p>
+    <ul class="lanes">
+      <li class="lane" data-ms="1390" data-program="0" style="--w:92.7%"><span class="lane-name">Действующий шейпер</span><span class="track"><i></i></span><output>1390 мс</output></li>
+      <li class="lane" data-ms="344" data-program="2" style="--w:22.9%"><span class="lane-name">K, эксперимент</span><span class="track"><i></i></span><output>344 мс</output></li>
+      <li class="lane" data-ms="105" data-program="1" style="--w:7.0%"><span class="lane-name">B2, эксперимент</span><span class="track"><i></i></span><output>105 мс</output></li>
+    </ul>
+    <div class="race-foot">
+      <button type="button" id="play" hidden>Показать в реальном времени</button>
+      <p class="conditions">Черта — цель, 200 мс. Локальная VM, REALITY, 20 соединений загрузки, лимит 10 Мбит/⁠с, RTT сети 20 мс, 80 страниц за 3 повтора. B2 быстрее всех, но <a href="#price">ломает звонки</a>.</p>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+  <section>
+    <h2>Зачем лимит и откуда задержка</h2>
+    <div class="columns">
+      <p class="lead">Без лимита один клиент может занять весь канал сервера. С лимитом его лишний трафик ждёт в очереди внутри сервера. В ту же очередь попадают его страницы, звонки и игры.</p>
+      <dl class="terms">
+        <div>
+          <dt>RTT</dt>
+          <dd><span class="term-art rtt" aria-hidden="true"><i></i><i></i></span>Время пути пакета туда и обратно. Чем оно больше, тем заметнее пауза в разговоре и отклик в игре.</dd>
+        </div>
+        <div>
+          <dt>Время первого байта</dt>
+          <dd><span class="term-art ttfb" aria-hidden="true"><i></i><i></i></span>Сколько вы смотрите на пустую вкладку, пока не пришло начало ответа. Ещё его называют TTFB.</dd>
+        </div>
+        <div>
+          <dt>p95</dt>
+          <dd><span class="term-art p95" aria-hidden="true"></span>95 из 100 случаев не хуже этого числа. Среднее прячет редкие зависания, p95 их показывает.</dd>
+        </div>
+      </dl>
+    </div>
+  </section>
+
+  <section aria-labelledby="queue-title">
+    <h2 id="queue-title">Вся разница в том, кого пустить в очередь</h2>
+    <fieldset class="switch" id="queue-switch" hidden>
+      <legend>Правила очереди</legend>
+      <label><input type="radio" name="queue" value="current" checked><span>Действующий</span></label>
+      <label><input type="radio" name="queue" value="b2"><span>B2</span></label>
+      <label><input type="radio" name="queue" value="k"><span>K</span></label>
+    </fieldset>
+    <div class="queue" id="queue" aria-hidden="true" hidden>
+      <div class="axis"><span style="--at:0">уйдёт сейчас</span><span style="--at:100">через 100 мс</span><span style="--at:200">200 мс</span></div>
+      <div class="belt" id="belt"></div>
+      <div class="rejected"><span id="rejected-packet" class="packet"></span><b>Не поместился:</b> <span id="rejected-text">первый пакет страницы</span></div>
+    </div>
+    <ul class="legend" id="queue-legend" aria-hidden="true" hidden>
+      <li><span class="packet load"></span>загрузка файла</li>
+      <li><span class="packet web"></span>страница</li>
+      <li><span class="packet voice"></span>звонок</li>
+    </ul>
+    <p class="explain" id="queue-text" aria-live="polite">Загрузка заполняет очередь на 100 мс вперёд. Первому пакету страницы места нет, и TCP повторяет попытку примерно через полсекунды. Мелкие пакеты звонка принимаются до отметки 200 мс.</p>
+    <p class="conditions">Схема упрощена: показано скачивание с одним личным лимитом, без ускорения и общего лимита сервера.</p>
+  </section>
+
+  <section aria-labelledby="measure-title">
+    <h2 id="measure-title">Что показали замеры</h2>
+    <p class="method">В локальной виртуальной машине клиент качает файл, примерно раз в секунду открывает страницу на 50 КБ и одновременно звонит. Каждая программа проходит сценарий трижды, порядок чередуется. Учитываются секунды с 8-й по 35-ю. Пороги записаны до прогонов.</p>
+    <fieldset class="switch" id="scenario-switch" hidden>
+      <legend>Сценарий</legend>
+    </fieldset>
+    <div id="charts" class="charts"></div>
+    <p class="explain" id="scenario-note" aria-live="polite"></p>
+    <p class="conditions" id="scenario-conditions"></p>
+    <details id="all-numbers" hidden>
+      <summary>Все числа таблицей</summary>
+      <div class="scroll" tabindex="0" role="region" aria-label="Таблица замеров"><table id="numbers"></table></div>
+    </details>
+    <noscript><p class="explain">Графики и переключатели требуют JavaScript. Главные числа есть в таблице «Где мы сейчас».</p></noscript>
+  </section>
+
+  <section class="game" aria-labelledby="game-title">
+    <h2 id="game-title">Игра во время скачивания</h2>
+    <div class="columns">
+      <div>
+        <p class="big-change"><span>+27,6</span><span class="arrow" aria-hidden="true">→</span><span class="sr">стало</span><strong>+0,4 мс</strong></p>
+        <p class="lead">Столько загрузка добавляет к p95 RTT игры: сейчас и с K. У B2 тоже +0,4 мс. Цель — не больше +10.</p>
+      </div>
+      <figure>
+        <table class="bars">
+          <caption>p95 RTT игрового трафика, мс</caption>
+          <tbody>
+            <tr><th scope="row">Действующий</th><td><span class="bar p0" style="--w:52.5%"></span><span class="bar p0 extra" style="--w:47.5%"></span></td><td>30,5 → 58,1</td></tr>
+            <tr><th scope="row">B2</th><td><span class="bar p1" style="--w:52.8%"></span><span class="bar p1 extra" style="--w:.7%"></span></td><td>30,7 → 31,1</td></tr>
+            <tr><th scope="row">K</th><td><span class="bar p2" style="--w:52.7%"></span><span class="bar p2 extra" style="--w:.7%"></span></td><td>30,6 → 31,0</td></tr>
+          </tbody>
+        </table>
+        <figcaption class="conditions">Без загрузки → со скачиванием, штриховка — добавка. Отдельная серия: локальная VM, модель игрового UDP внутри REALITY, 4 соединения загрузки, лимит 10 Мбит/⁠с, RTT сети 30 мс, 3 повтора по 40 с. Настоящую игру не запускали.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section id="price" aria-labelledby="price-title">
+    <h2 id="price-title">Почему не B2</h2>
+    <div class="columns">
+      <p class="lead">B2 даёт новым соединениям TCP вдвое больше места в очереди. Это место он отнимает у UDP. Когда за одним адресом один человек качает через REALITY, а второй через Hysteria2 (она работает поверх UDP), второй остаётся без связи.</p>
+      <figure>
+        <table class="bars">
+          <caption>Потери звонка через Hysteria2, %</caption>
+          <tbody>
+            <tr><th scope="row">Действующий</th><td><span class="bar p0" style="--w:17.6%"></span></td><td>17,6</td></tr>
+            <tr><th scope="row">B2</th><td><span class="bar p1" style="--w:99.3%"></span></td><td>99,3</td></tr>
+            <tr><th scope="row">B3</th><td><span class="bar p3" style="--w:25.2%"></span></td><td>25,2</td></tr>
+            <tr><th scope="row">K</th><td><span class="bar p2" style="--w:20.4%"></span></td><td>20,4</td></tr>
+          </tbody>
+        </table>
+        <figcaption class="conditions">Допуск — не больше 20,6: действующий плюс 3 пункта. Отдельная серия: локальная VM, по 20 соединений загрузки у каждого, общий на двоих лимит 10 Мбит/⁠с, среднее 3 повторов.</figcaption>
+      </figure>
+    </div>
+    <ul class="verdicts">
+      <li><b>B2</b> Страницы быстрые, UDP вытеснен. Скорость Hysteria2 упала с 1,38 до 0 Мбит/⁠с.</li>
+      <li><b>B3</b> Ограничивал льготу бюджетом. Не прошёл допуск по потерям, остановлен на первом этапе.</li>
+      <li><b>K</b> Оставляет приоритет, но убирает лишнее место. UDP в допуске, страницы медленнее, чем у B2.</li>
+    </ul>
+  </section>
+
+  <section aria-labelledby="status-title">
+    <h2 id="status-title">Где мы сейчас</h2>
+    <p class="lead">K убирает главный вред B2, но проходит не все проверки. На серверы его не ставили: там работает действующий шейпер.</p>
+    <div class="scroll" tabindex="0" role="region" aria-label="Результаты по метрикам">
+    <table class="status">
+      <thead><tr><th scope="col">Проверка</th><th scope="col">Цель</th><th scope="col">Действующий</th><th scope="col">B2</th><th scope="col">K</th></tr></thead>
+      <tbody>
+        <tr class="group"><th colspan="5" scope="colgroup">Локальная виртуальная машина</th></tr>
+        <tr><th scope="row">Первый байт, p95, 20 загрузок REALITY</th><td>≤ 200 мс</td><td class="no">1390</td><td class="yes">105</td><td class="no">344</td></tr>
+        <tr><th scope="row">Страниц с ожиданием дольше 0,5 с, там же</th><td>0 из 80</td><td class="no">33</td><td class="yes">0</td><td class="no">3</td></tr>
+        <tr><th scope="row">Добавка к RTT игры при скачивании, p95</th><td>≤ 10 мс</td><td class="no">27,6</td><td class="yes">0,4</td><td class="yes">0,4</td></tr>
+        <tr><th scope="row">Потери звонка при частых новых соединениях, худший повтор</th><td>≤ 0,5%</td><td class="yes">0</td><td class="no">25,6</td><td class="yes">0</td></tr>
+        <tr><th scope="row">Потери звонка Hysteria2 рядом с REALITY</th><td>≤ 20,6%</td><td class="base">17,6</td><td class="no">99,3</td><td class="yes">20,4</td></tr>
+        <tr><th scope="row">Оборванные загрузки при лимите 1 Мбит/⁠с, 3 повтора по 4 соединения</th><td>0</td><td class="no">5</td><td class="yes">0</td><td class="no">6</td></tr>
+        <tr><th scope="row">Страница целиком, p95, пачки GSO до 64 КБ</th><td>не хуже действующего</td><td class="base">5181 мс</td><td class="yes">456 мс</td><td class="no">11 026 мс</td></tr>
+        <tr><th scope="row">Пакеты не по порядку, 4 процессора, сумма 3 повторов</th><td>не хуже действующего</td><td class="base">5</td><td class="no">40</td><td class="no">34</td></tr>
+        <tr><th scope="row">Скорость после ускорения, 20 загрузок REALITY</th><td>≤ 105% лимита</td><td class="yes">100,0</td><td class="yes">100,2</td><td class="yes">100,2</td></tr>
+        <tr class="group"><th colspan="5" scope="colgroup">Арендованные серверы в интернете</th></tr>
+        <tr><th scope="row">Лимиты от 5 до 100 Мбит/⁠с не превышены</th><td>≤ 105%</td><td class="yes">да</td><td class="none">не запускали</td><td class="none">не запускали</td></tr>
+        <tr><th scope="row">Пакеты звонка, отброшенные шейпером в начале загрузки, 36 фаз</th><td>0</td><td class="yes">0</td><td class="none">не запускали</td><td class="none">не запускали</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <p class="conditions"><span class="yes">цель достигнута</span> <span class="no">не достигнута</span> <span class="base">точка отсчёта</span></p>
+    <p class="conditions">Серверные прогоны — 30 декабря 2026 года, два провайдера. Их числа нельзя сравнивать с локальными: другая нагрузка и сеть.</p>
+  </section>
+
+  <section aria-labelledby="next-title">
+    <h2 id="next-title">Что ещё не ясно</h2>
+    <ol class="open">
+      <li><h3>Медленные страницы</h3><p>При 20 загрузках K даёт 344 мс вместо целевых 200, самая долгая пауза 858 мс. При 100 загрузках p95 — 2,7 с.</p></li>
+      <li><h3>Обрывы</h3><p>При лимите 1 Мбит/⁠с ядро закрывает соединение после 15 неудачных попыток подряд. K этого не исправил. Рекомендуемый минимум для рабочих серверов — 10 Мбит/⁠с.</p></li>
+      <li><h3>Крупные пачки GSO</h3><p>Ядро отдаёт шейперу до 64 КБ одним куском. С такими пачками K хуже действующего шейпера. Причину ищем.</p></li>
+      <li><h3>Порядок на нескольких процессорах</h3><p>K чаще доставляет пакеты не по порядку. Гипотеза: процессоры одновременно меняют состояние одного соединения. Она не проверена.</p></li>
+      <li><h3>Первые секунды загрузки</h3><p>В первые 5 секунд 20 загрузок REALITY p95 звонка у K был 1252 мс, у действующего 294. В графики выше этот отрезок не входит.</p></li>
+      <li><h3>Настоящая сеть</h3><p>B2, B3 и K не работали ни на одном сервере. Настоящие игры, браузеры и телефоны с ними тоже не проверяли.</p></li>
+    </ol>
+  </section>
+</main>
+
+<footer>
+  <p>Локальные замеры: 1 января 2027 года, Linux 6.18, один виртуальный процессор, кроме проверки на четырёх. Программы сравниваются только внутри одной серии.</p>
+</footer>
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
