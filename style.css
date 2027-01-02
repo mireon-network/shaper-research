@@ -136,6 +136,7 @@ figcaption { margin-top: 1rem; }
 .lead + .lead { margin-top: 1rem; }
 
 #k21 > .conditions { margin-top: 1.5rem; }
+#t1 > .causes ~ p { margin-top: 1.5rem; }
 .calls { margin-top: 4rem; }
 .calls h3 { margin-bottom: 1rem; }
 .forest-title { margin-bottom: 1rem; font-weight: 600; }
