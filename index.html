@@ -13,7 +13,7 @@
 <a class="skip" href="#main">К содержанию</a>
 
 <header class="hero">
-  <p class="context">Node Bootstrap настраивает VPN-серверы. Шейпер в нём ограничивает скорость каждого клиента. Это промежуточный итог исследования на 2 января 2027 года. Новое: <a href="#t1">K2 на двух VPS</a> и <a href="#after">диагностика после них</a>.</p>
+  <p class="context">Node Bootstrap настраивает VPN-серверы. Шейпер в нём ограничивает скорость каждого клиента. Это промежуточный итог исследования на 2 января 2027 года. Новое: <a href="#t1">K2 на двух VPS</a>, <a href="#after">диагностика после них</a> и <a href="#reshala">парные замеры с Reshala</a>.</p>
   <h1>Файл качается. Страница ждёт.</h1>
   <div class="race" id="race">
     <p class="race-lead">Клиент загружает большой файл и открывает страницу. Столько проходит до первого байта ответа в медленных случаях (p95).</p>
@@ -384,9 +384,84 @@
       <figure>
         <h3>VPS: что удалось уточнить</h3>
         <p><b>Звонок Hysteria2.</b> Потери с K2 выше на 6,0 пункта, в локальной VM — на 3,4. Вместе с ними растут отказы шейпера. Почему на VPS рост больше, не установлено: проверка с большей памятью в VM разницу не объяснила.</p>
+        <p>VM с четырьмя vCPU и четырьмя очередями fq масштаб VPS тоже не воспроизвела: +3,3 пункта, 95% интервал [+2,4; +4,2], 8 пар. Эмуляция исполняла vCPU по очереди, поэтому настоящую параллельную работу этот опыт не проверяет.</p>
         <p><b>Четыре соединения при лимите 1 Мбит/⁠с.</b> В трёх прогонах K2 тест записал два обрыва на стороне клиента. Вероятно, они ложные: сервер теста остановился раньше клиента. Когда в VM клиент работал на секунду дольше, такие обрывы повторились. На VPS время событий не записано. Закрытий по тайм-ауту сервер у K2 не насчитал, у действующего их 4.</p>
       </figure>
     </div>
+  </section>
+
+  <section id="reshala" aria-labelledby="reshala-title">
+    <h2 id="reshala-title">Действующий шейпер и Reshala: парные замеры</h2>
+    <p class="lead">Reshala — сторонний набор скриптов для серверов. Её шейпер взят без изменений, <a href="https://github.com/DonMatteoVPN/Reshala-Remnawave-Bedolaga/blob/87df7e75916fb7ed0842b0a0b6d734bc9e20d95a/modules/local/shaper.bpf.c">ревизия 87df7e7</a>. Всего 32 пары прогонов в локальной VM: в каждой паре обе программы работали в одной VM, порядок чередовался.</p>
+    <p class="lead">Лимит у обеих — 10 Мбит/⁠с на скачивание и 10 на отдачу с одного адреса, TCP и UDP делят общий бюджет.</p>
+    <div class="columns causes">
+      <figure>
+        <h3>Страницы при 20 загрузках</h3>
+        <table class="bars">
+          <caption>Первый байт через REALITY, p95, мс</caption>
+          <tbody>
+            <tr><th scope="row">Действующий</th><td><span class="bar p0" style="--w:100.0%"></span></td><td>1537</td></tr>
+            <tr><th scope="row">Reshala</th><td><span class="bar p6" style="--w:26.1%"></span></td><td>401</td></tr>
+          </tbody>
+        </table>
+        <table class="bars">
+          <caption>Первый байт по прямому TCP, p95, мс</caption>
+          <tbody>
+            <tr><th scope="row">Действующий</th><td><span class="bar p0" style="--w:65.5%"></span></td><td>1007</td></tr>
+            <tr><th scope="row">Reshala</th><td><span class="bar p6" style="--w:15.6%"></span></td><td>241</td></tr>
+          </tbody>
+        </table>
+        <figcaption class="conditions">Шкала общая. 6 пар REALITY и 4 пары прямого TCP, секунды 8–35. Разница −1136 мс, 95% интервал [−1387; −885], и −767 мс [−1172; −361].</figcaption>
+      </figure>
+      <figure>
+        <h3>Игра внутри REALITY</h3>
+        <table class="bars">
+          <caption>RTT при скачивании, p95, мс</caption>
+          <tbody>
+            <tr><th scope="row">Действующий</th><td><span class="bar p0" style="--w:3.9%"></span></td><td>56</td></tr>
+            <tr><th scope="row">Reshala</th><td><span class="bar p6" style="--w:100.0%"></span></td><td>1443</td></tr>
+          </tbody>
+        </table>
+        <table class="bars">
+          <caption>RTT при скачивании и отдаче сразу, p95, мс</caption>
+          <tbody>
+            <tr><th scope="row">Действующий</th><td><span class="bar p0" style="--w:4.0%"></span></td><td>57</td></tr>
+            <tr><th scope="row">Reshala</th><td><span class="bar p6" style="--w:49.8%"></span></td><td>719</td></tr>
+          </tbody>
+        </table>
+        <figcaption class="conditions">Шкала общая. По 4 пары, 40 с после разогрева. Нагрузка — 4 соединения в каждую активную сторону, вместе до 15 Мбит/⁠с. Разница +1387 мс, 95% интервал [+549; +2225], и +662 мс [+307; +1017]. Потерь нет у обеих. Модель игрового UDP, настоящую игру не запускали.</figcaption>
+      </figure>
+      <figure>
+        <h3>Звонок Hysteria2 рядом с REALITY</h3>
+        <table class="bars">
+          <caption>Потери звонка, %</caption>
+          <tbody>
+            <tr><th scope="row">Действующий</th><td><span class="bar p0" style="--w:100.0%"></span></td><td>19,5</td></tr>
+            <tr><th scope="row">Reshala</th><td><span class="bar p6" style="--w:7.3%"></span></td><td>1,4</td></tr>
+          </tbody>
+        </table>
+        <table class="bars">
+          <caption>RTT звонка, p95, мс</caption>
+          <tbody>
+            <tr><th scope="row">Действующий</th><td><span class="bar p0" style="--w:19.5%"></span></td><td>147</td></tr>
+            <tr><th scope="row">Reshala</th><td><span class="bar p6" style="--w:100.0%"></span></td><td>753</td></tr>
+          </tbody>
+        </table>
+        <figcaption class="conditions">20 загрузок REALITY и 20 Hysteria2 за одним адресом, 8 пар, секунды 8–35. Разница −18,1 пункта, 95% интервал [−19,2; −16,9], и +606 мс [+455; +757]. Скорость Hysteria2 — 1,30 у действующего и 2,68 Мбит/⁠с у Reshala, REALITY — 7,29 и 5,91.</figcaption>
+      </figure>
+      <figure>
+        <h3>100 прямых TCP</h3>
+        <table class="bars">
+          <caption>Закрыто сервером по тайм-ауту, соединений из 600</caption>
+          <tbody>
+            <tr><th scope="row">Действующий</th><td><span class="bar p0" style="--w:70.3%"></span></td><td>422</td></tr>
+            <tr><th scope="row">Reshala</th><td><span class="bar p6" style="--w:0.0%"></span></td><td>0</td></tr>
+          </tbody>
+        </table>
+        <figcaption class="conditions">Сумма 6 пар по 100 соединений. У действующего 69–72 закрытия в каждом прогоне. Общая скорость на выходе шейпера за секунды 10–40 — 10,0 и 10,1 Мбит/⁠с.</figcaption>
+      </figure>
+    </div>
+    <p class="conditions">2 января 2027 года, Linux 6.18, один виртуальный процессор, сервер с BBR, клиент с CUBIC. RTT сети 20 мс, в игре 30 мс. Reshala считает скорость в МиБ/⁠с, поэтому ей задано значение, равное 10 Мбит/⁠с. Настоящую сеть, несколько процессоров и установку через меню Reshala не проверяли. Условия отличаются от серий K2, сравнивать числа с ними нельзя.</p>
   </section>
 
   <section aria-labelledby="next-title">
@@ -403,7 +478,7 @@
 </main>
 
 <footer>
-  <p>Локальные замеры: 1–2 января 2027 года, Linux 6.18, один виртуальный процессор. Исключение — проверки порядка: четыре процессора, Linux 6.18 и 6.8, для K2 и K2.1 ещё 6.12. Программы сравниваются только внутри одной серии.</p>
+  <p>Локальные замеры: 1–2 января 2027 года, Linux 6.18, один виртуальный процессор. Исключения: проверки порядка — четыре процессора, Linux 6.18 и 6.8, для K2 и K2.1 ещё 6.12; одна серия со звонком Hysteria2 — четыре процессора и четыре очереди. Программы сравниваются только внутри одной серии.</p>
 </footer>
 <script src="data.js"></script>
 <script src="app.js"></script>
